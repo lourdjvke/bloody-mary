@@ -1,0 +1,6 @@
+{
+  "name": "BLOODY MARY",
+  "description": "Mobile-first 3D tactical FPS and third-person shooter featuring rigged operators, live Gunsmith customization, ballistic combat, physical grenades, interactive military maps, multiplayer modes, and Battle Royale.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
