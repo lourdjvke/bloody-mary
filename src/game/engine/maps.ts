@@ -363,18 +363,41 @@ export function buildCombatMap(mapId: MapId, mats: MaterialLibrary): BuiltMap {
       surface: 'metal',
     });
 
-    // Ramp
-    const rLen = height * 2.2;
-    const rW = Math.min(2.8, rampDir === 'east' || rampDir === 'west' ? d : w);
+    // Guard rails along elevated deck edges (leaving ramp entry side open)
+    const railMat = mats.metalDark;
+    const addRail = (rx: number, rz: number, rw: number, rd: number) => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.92, rd), railMat);
+      post.position.set(rx, height + 0.46, rz);
+      post.castShadow = true;
+      group.add(post);
+    };
+    if (rampDir !== 'north') addRail(x, z - d / 2 + 0.08, w, 0.08);
+    if (rampDir !== 'south') addRail(x, z + d / 2 - 0.08, w, 0.08);
+    if (rampDir !== 'west') addRail(x - w / 2 + 0.08, z, 0.08, d);
+    if (rampDir !== 'east') addRail(x + w / 2 - 0.08, z, 0.08, d);
+
+    // Ramp (fixed rotation signs so high edge connects flush to deck!)
+    const rLen = height * 2.25;
+    const rW = Math.min(2.9, rampDir === 'east' || rampDir === 'west' ? d : w);
     const angle = Math.atan2(height, rLen);
     if (rampDir === 'east' || rampDir === 'west') {
       const sign = rampDir === 'east' ? 1 : -1;
       const rx = x + sign * (w / 2 + rLen / 2);
       const rMesh = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(rLen, height), 0.25, rW), mats.hazardTrim);
       rMesh.position.set(rx, height / 2 - 0.12, z);
-      rMesh.rotation.z = sign * angle;
+      // Right-hand rule: +Z rotation tilts +X UP, so east ramp (+X goes down) needs NEGATIVE angle.
+      rMesh.rotation.z = -sign * angle;
+      rMesh.castShadow = true;
+      rMesh.receiveShadow = true;
       group.add(rMesh);
       shootableMeshes.push(rMesh);
+      // Slim side curbs on ramp
+      for (const side of [-1, 1]) {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(rLen, height), 0.22, 0.1), railMat);
+        curb.position.set(rx, height / 2 + 0.04, z + side * (rW / 2 - 0.05));
+        curb.rotation.z = -sign * angle;
+        group.add(curb);
+      }
       ramps.push({
         minX: Math.min(x + sign * w / 2, x + sign * (w / 2 + rLen)),
         maxX: Math.max(x + sign * w / 2, x + sign * (w / 2 + rLen)),
@@ -390,9 +413,18 @@ export function buildCombatMap(mapId: MapId, mats: MaterialLibrary): BuiltMap {
       const rz = z + sign * (d / 2 + rLen / 2);
       const rMesh = new THREE.Mesh(new THREE.BoxGeometry(rW, 0.25, Math.hypot(rLen, height)), mats.hazardTrim);
       rMesh.position.set(x, height / 2 - 0.12, rz);
-      rMesh.rotation.x = -sign * angle;
+      // Right-hand rule around +X: +angle rotates +Z DOWN, so south ramp (+Z goes down) needs POSITIVE angle.
+      rMesh.rotation.x = sign * angle;
+      rMesh.castShadow = true;
+      rMesh.receiveShadow = true;
       group.add(rMesh);
       shootableMeshes.push(rMesh);
+      for (const side of [-1, 1]) {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, Math.hypot(rLen, height)), railMat);
+        curb.position.set(x + side * (rW / 2 - 0.05), height / 2 + 0.04, rz);
+        curb.rotation.x = sign * angle;
+        group.add(curb);
+      }
       ramps.push({
         minX: x - rW / 2,
         maxX: x + rW / 2,
@@ -404,6 +436,148 @@ export function buildCombatMap(mapId: MapId, mats: MaterialLibrary): BuiltMap {
         dir: rampDir === 'south' ? -1 : 1,
       });
     }
+  };
+
+  // Enterable 2-story COD-style tactical house with open doorways, framed windows,
+  // interior cover, walkable interior stair ramp, and rooftop sniper parapet overlook!
+  const addEnterableHouse = (cx: number, cz: number, w: number, d: number, wallColor: number, trimColor: number) => {
+    const h = 3.6;
+    const t = 0.48;
+    const doorW = 2.8;
+    const doorH = 2.65;
+    const winW = 2.4;
+    const winSill = 1.05;
+    const winTop = 2.45;
+    const wallMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.86, metalness: 0.06 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.72, metalness: 0.14 });
+    const stairMat = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.8, metalness: 0.25 });
+
+    // Ground slab
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), mats.concreteDark);
+    floor.position.set(cx, 0.04, cz);
+    floor.receiveShadow = true;
+    group.add(floor);
+    shootableMeshes.push(floor);
+
+    const buildWindowedWall = (px: number, pz: number, span: number, alongX: boolean, hasDoor: boolean) => {
+      if (hasDoor) {
+        const seg = (span - doorW) / 2;
+        if (alongX) {
+          addSolid(px - (doorW + seg) / 2, 0, pz, seg, h, t, wallMat, 'concrete');
+          addSolid(px + (doorW + seg) / 2, 0, pz, seg, h, t, wallMat, 'concrete');
+          addSolid(px, doorH, pz, doorW, h - doorH, t, wallMat, 'concrete', false);
+          // Doorway trim
+          const lintel = new THREE.Mesh(new THREE.BoxGeometry(doorW + 0.35, 0.18, t + 0.16), trimMat);
+          lintel.position.set(px, doorH + 0.09, pz);
+          group.add(lintel);
+        } else {
+          addSolid(px, 0, pz - (doorW + seg) / 2, t, h, seg, wallMat, 'concrete');
+          addSolid(px, 0, pz + (doorW + seg) / 2, t, h, seg, wallMat, 'concrete');
+          addSolid(px, doorH, pz, t, h - doorH, doorW, wallMat, 'concrete', false);
+          const lintel = new THREE.Mesh(new THREE.BoxGeometry(t + 0.16, 0.18, doorW + 0.35), trimMat);
+          lintel.position.set(px, doorH + 0.09, pz);
+          group.add(lintel);
+        }
+      } else {
+        const seg = (span - winW) / 2;
+        if (alongX) {
+          addSolid(px - (winW + seg) / 2, 0, pz, seg, h, t, wallMat, 'concrete');
+          addSolid(px + (winW + seg) / 2, 0, pz, seg, h, t, wallMat, 'concrete');
+          addSolid(px, 0, pz, winW, winSill, t, wallMat, 'concrete', false, true);
+          addSolid(px, winTop, pz, winW, h - winTop, t, wallMat, 'concrete', false);
+          // Window sill & frame accent
+          const sill = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.28, 0.12, t + 0.22), trimMat);
+          sill.position.set(px, winSill + 0.04, pz);
+          group.add(sill);
+        } else {
+          addSolid(px, 0, pz - (winW + seg) / 2, t, h, seg, wallMat, 'concrete');
+          addSolid(px, 0, pz + (winW + seg) / 2, t, h, seg, wallMat, 'concrete');
+          addSolid(px, 0, pz, t, winSill, winW, wallMat, 'concrete', false, true);
+          addSolid(px, winTop, pz, t, h - winTop, winW, wallMat, 'concrete', false);
+          const sill = new THREE.Mesh(new THREE.BoxGeometry(t + 0.22, 0.12, winW + 0.28), trimMat);
+          sill.position.set(px, winSill + 0.04, pz);
+          group.add(sill);
+        }
+      }
+    };
+
+    // North & South doorways (clear through-sightline), East & West shootable windows
+    buildWindowedWall(cx, cz - d / 2, w, true, true);
+    buildWindowedWall(cx, cz + d / 2, w, true, true);
+    buildWindowedWall(cx - w / 2, cz, d, false, false);
+    buildWindowedWall(cx + w / 2, cz, d, false, false);
+
+    // Interior tactical cover crate
+    addSolid(cx - 1.2, 0, cz + 0.4, 1.8, 1.05, 1.2, mats.wood, 'wood', false, true);
+
+    // Exterior roof overhang deck with opening along the east stair edge so you can walk straight up
+    const stairW = 2.2;
+    const roofW = w - stairW - 0.3;
+    const roofX = cx - (stairW + 0.3) / 2;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(roofW + 0.5, 0.3, d + 0.6), mats.concreteDark);
+    roof.position.set(roofX, h + 0.15, cz);
+    roof.castShadow = true;
+    roof.receiveShadow = true;
+    group.add(roof);
+    shootableMeshes.push(roof);
+    colliders.push({
+      minX: roofX - roofW / 2 - 0.25,
+      maxX: roofX + roofW / 2 + 0.25,
+      minY: h,
+      maxY: h + 0.3,
+      minZ: cz - d / 2 - 0.3,
+      maxZ: cz + d / 2 + 0.3,
+      surface: 'concrete',
+    });
+
+    // Parapet half-walls on rooftop overlook for crouched sniper fights
+    const pH = 1.05;
+    addSolid(roofX, h + 0.3, cz - d / 2 + 0.1, roofW, pH, 0.32, trimMat, 'concrete', false, true);
+    addSolid(roofX, h + 0.3, cz + d / 2 - 0.1, roofW, pH, 0.32, trimMat, 'concrete', false, true);
+    addSolid(roofX - roofW / 2 + 0.1, h + 0.3, cz, 0.32, pH, d - 0.4, trimMat, 'concrete', false, true);
+
+    // Walkable interior ramp staircase climbing south->north up to rooftop overlook
+    const sX = cx + w / 2 - stairW / 2 - 0.38;
+    const sLen = d - 2.2;
+    const sAngle = Math.atan2(h + 0.28, sLen);
+    const stairMesh = new THREE.Mesh(new THREE.BoxGeometry(stairW - 0.15, 0.24, Math.hypot(sLen, h + 0.28)), stairMat);
+    stairMesh.position.set(sX, (h + 0.28) / 2, cz);
+    // Low edge at +Z (south), high edge at -Z (north) -> +angle tilts +Z down!
+    stairMesh.rotation.x = sAngle;
+    stairMesh.castShadow = true;
+    stairMesh.receiveShadow = true;
+    group.add(stairMesh);
+    shootableMeshes.push(stairMesh);
+    // Add decorative tread stripes along the ramp
+    for (let i = 1; i <= 8; i++) {
+      const f = i / 9;
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(stairW - 0.22, 0.06, 0.18), mats.hazardTrim);
+      tread.position.set(sX, f * (h + 0.28) + 0.08, cz + sLen / 2 - f * sLen);
+      group.add(tread);
+    }
+    // Small top landing bridge linking stair top to roof deck
+    const land = new THREE.Mesh(new THREE.BoxGeometry(stairW + 0.7, 0.28, 1.9), stairMat);
+    land.position.set(sX - 0.25, h + 0.14, cz - d / 2 + 1.0);
+    group.add(land);
+    colliders.push({
+      minX: sX - stairW / 2 - 0.6,
+      maxX: sX + stairW / 2 + 0.1,
+      minY: h,
+      maxY: h + 0.28,
+      minZ: cz - d / 2,
+      maxZ: cz - d / 2 + 2.0,
+      surface: 'metal',
+    });
+    ramps.push({
+      minX: sX - stairW / 2,
+      maxX: sX + stairW / 2,
+      minZ: cz - sLen / 2,
+      maxZ: cz + sLen / 2,
+      axis: 'z',
+      low: 0,
+      high: h + 0.28,
+      dir: -1,
+    });
   };
 
   // Extended world ground (never ends abruptly inside void!)
@@ -512,6 +686,8 @@ export function buildCombatMap(mapId: MapId, mats: MaterialLibrary): BuiltMap {
     const t2 = buildGuardTower(mats);
     t2.position.set(42, 0, 40);
     group.add(t2);
+    // Enterable 2-story tactical control house
+    addEnterableHouse(-22, -26, 11.5, 10.5, 0x9c8258, 0x4b4236);
   } else if (mapId === 'red_harbor') {
     // Dockyard warehouses flanking main pier
     addWarehouse(-26, -10, 16, 20, 6.4, mats.corrugatedWall, 'east', 'metal');
@@ -542,6 +718,7 @@ export function buildCombatMap(mapId: MapId, mats: MaterialLibrary): BuiltMap {
     addSandbags(-14, 0, Math.PI / 2, 4.4);
     addSandbags(14, 0, Math.PI / 2, 4.4);
     addElevatedWalkway(0, 0, 5.2, 5.2, 2.8, 'south');
+    addEnterableHouse(28, -22, 11.5, 10.5, 0x7b8894, 0x3b444d);
   } else if (mapId === 'blackwood') {
     // Timber barracks
     addWarehouse(-24, -12, 13, 18, 4.6, mats.wood, 'ns', 'wood');
@@ -587,6 +764,7 @@ export function buildCombatMap(mapId: MapId, mats: MaterialLibrary): BuiltMap {
       });
     }
     addElevatedWalkway(0, 4, 4.8, 6.2, 2.8, 'west');
+    addEnterableHouse(-26, 24, 11.5, 10.5, 0x8d6e4c, 0x453526);
   } else {
     // Citadel urban brutalist buildings & central plaza
     addWarehouse(-22, -20, 16, 16, 7.6, mats.concrete, 'south', 'concrete');
@@ -606,6 +784,8 @@ export function buildCombatMap(mapId: MapId, mats: MaterialLibrary): BuiltMap {
     addSandbags(24, 0, Math.PI / 2, 4.8);
     addElevatedWalkway(-10, -28, 7.0, 4.2, 3.0, 'east');
     addElevatedWalkway(10, 28, 7.0, 4.2, 3.0, 'west');
+    // Classic COD Yellow House flank overlook
+    addEnterableHouse(0, 26, 11.5, 10.0, 0xc2a35b, 0x524834);
   }
 
   // Objectives (flags A/B/C used dynamically by Domination, Hardpoint & S&D)

@@ -103,3 +103,11 @@ input[type="range"].tactical-slider::-moz-range-thumb {
 .chamfer-sm {
   clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
 }
+
+/* Safe area insets for fullscreen landscape Android APK notch/cutouts */
+.safe-pad {
+  padding-top: max(env(safe-area-inset-top, 0px), var(--mach-safe-top, 0px));
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--mach-safe-bottom, 0px));
+  padding-left: max(env(safe-area-inset-left, 0px), var(--mach-safe-left, 0px));
+  padding-right: max(env(safe-area-inset-right, 0px), var(--mach-safe-right, 0px));
+}

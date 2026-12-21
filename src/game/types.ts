@@ -266,6 +266,7 @@ export interface MatchConfig {
   brTeamSize: BRTeamSize;
   brPerspective: PerspectiveMode;
   brClass: BRClassId;
+  squadSize?: '4v4' | '1v4';
 }
 
 export interface HudLayoutItem {
@@ -437,6 +438,10 @@ export interface HudSnapshot {
   magSize: number;
   reserve: number;
   activeSlot: 'primary' | 'secondary' | 'melee';
+  weaponId: string;
+  primaryId: string;
+  secondaryId: string;
+  meleeId: string;
   weaponName: string;
   primaryName: string;
   secondaryName: string;
@@ -482,6 +487,7 @@ export interface HudSnapshot {
   vehicleName: string;
   vehicleSpeed: number;
   vehicleHealth: number;
+  vehicleMaxHealth: number;
   vehicleAmmoCooldown: number;
   interactPrompt: string | null;
   hitMarker: 'none' | 'normal' | 'headshot' | 'kill';
@@ -512,6 +518,11 @@ export interface HudSnapshot {
   victory: boolean | null;
   pointerLocked: boolean;
   statusBanner: string | null;
+  lanConnected: boolean;
+  lanPeerName: string;
+  lanLatencyMs: number;
+  lanMode: 'coop' | 'versus' | null;
+  pttActive: boolean;
 }
 
 export interface MatchResultPayload {

@@ -2,263 +2,237 @@ import React from 'react';
 import {
   Bell,
   Calendar,
-  Crosshair,
   Package,
   Settings,
   Shield,
   Target,
-  Trophy,
   User,
   Users,
   Volume2,
   VolumeX,
+  Wifi,
   Wrench,
 } from 'lucide-react';
-import { getGameModeById, getMapById, getOperatorById, getRankLabel, getWeaponById } from '../game/data';
+import { getRankLabel } from '../game/data';
+import { machLan } from '../game/mach';
 import { DrawerId, SaveData, ScreenId } from '../game/types';
 
 interface LobbyScreenProps {
   save: SaveData;
   onNavigate: (screen: ScreenId) => void;
   onOpenDrawer: (drawer: DrawerId) => void;
+  onOpenWifi: () => void;
   onQuickPlay: (mode?: SaveData['matchConfig']['mode'], ranked?: boolean) => void;
   onToggleMute: () => void;
   onChangeAnim: (anim: 'idle' | 'aim' | 'reload' | 'inspect') => void;
   currentAnim: 'idle' | 'aim' | 'reload' | 'inspect';
 }
 
+const MODE_RANKED_IMG = '/src/assets/images/mode_ranked_1797829576766.jpg';
+const MODE_MP_IMG = '/src/assets/images/mode_mp_1797829591152.jpg';
+const MODE_BR_IMG = '/src/assets/images/mode_br_1797829577742.jpg';
+
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   save,
   onNavigate,
   onOpenDrawer,
+  onOpenWifi,
   onQuickPlay,
   onToggleMute,
-  onChangeAnim,
-  currentAnim,
 }) => {
-  const op = getOperatorById(save.selectedOperatorId);
-  const mode = getGameModeById(save.matchConfig.mode);
-  const map = getMapById(save.matchConfig.map);
-  const primary = getWeaponById(save.loadout.primaryId);
   const unreadCount = save.notifications.filter((n) => !n.read).length;
   const unclaimedMissions = save.missions.filter((m) => !m.claimed && m.progress >= m.target).length;
   const todayStr = new Date().toISOString().slice(0, 10);
   const dailyAvailable = save.profile.lastDailyClaimDate !== todayStr;
+  const lanActive = Boolean(machLan.connectedPeer);
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-4 md:p-6">
-      {/* Top Bar */}
-      <header className="pointer-events-auto flex items-center justify-between gap-4">
-        {/* Profile & Brand */}
-        <div className="flex items-center gap-4 min-w-0">
-          <button
-            onClick={() => onOpenDrawer('profile')}
-            className="flex items-center gap-3 bg-[#13171d]/90 hover:bg-[#1b212a] border border-white/10 px-3 py-2 transition-colors cursor-pointer shrink-0"
-          >
-            <div className="w-9 h-9 bg-[#d92638] flex items-center justify-center font-display font-bold text-lg text-white">
-              {save.profile.level}
+    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between px-3 py-2.5 sm:px-5 sm:py-3.5 safe-pad">
+      {/* Top Minimal Bar (mirrors COD Mobile layout) */}
+      <header className="pointer-events-auto flex items-center justify-between gap-2">
+        {/* Player Badge */}
+        <button
+          onClick={() => onOpenDrawer('profile')}
+          className="flex items-center gap-2 bg-[#0c1016]/78 hover:bg-[#161d27]/90 border border-white/15 pl-1 pr-3 py-1 cursor-pointer transition-colors"
+        >
+          <div className="w-8 h-8 bg-[#d92638] flex items-center justify-center font-display font-extrabold text-base text-white">
+            {save.profile.level}
+          </div>
+          <div className="text-left leading-none">
+            <div className="text-xs font-bold text-white tracking-wide whitespace-nowrap">
+              {save.profile.name}
             </div>
-            <div className="text-left hidden sm:block">
-              <div className="text-sm font-semibold text-white leading-tight whitespace-nowrap">
-                {save.profile.name}
-              </div>
-              <div className="text-[11px] text-[#98a2b3] leading-tight whitespace-nowrap">
-                {getRankLabel(save.profile.rankPoints)} · <span className="font-mono-num text-[#e5a00d]">{save.profile.credits.toLocaleString()} CR</span>
-              </div>
-            </div>
-          </button>
-
-          <div className="hidden lg:block pl-3 border-l border-white/12">
-            <div className="font-display font-extrabold text-xl tracking-wider text-white leading-none whitespace-nowrap">
-              BLOODY MARY
+            <div className="text-[10px] font-mono-num text-[#e5a00d] mt-0.5">
+              {getRankLabel(save.profile.rankPoints).toUpperCase()}
             </div>
           </div>
-        </div>
+        </button>
 
-        {/* Utility Icons */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Credits + Utility Icons */}
+        <div className="flex items-center gap-1.5">
+          <div className="h-8 px-2.5 bg-[#0c1016]/78 border border-white/15 flex items-center gap-1.5 font-mono-num text-xs font-bold text-[#e5a00d]">
+            <span className="text-[9px] bg-[#e5a00d] text-[#0b0d10] px-1 font-sans font-black">C</span>
+            {save.profile.credits.toLocaleString()}
+          </div>
+
           <button
-            onClick={() => onOpenDrawer('missions')}
-            title="Missions"
-            className="relative h-10 px-3 bg-[#13171d]/90 hover:bg-[#1d2430] border border-white/10 text-[#e2e8f0] text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            onClick={onOpenWifi}
+            title="Wi-Fi Squad"
+            className={`h-8 px-2.5 border flex items-center gap-1.5 text-[10px] font-bold tracking-wider cursor-pointer ${
+              lanActive
+                ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-300'
+                : 'bg-[#0c1016]/78 hover:bg-[#1a2230] border-white/15 text-[#e2e8f0]'
+            }`}
           >
-            <Target className="w-4 h-4" />
-            <span className="hidden md:inline">Missions</span>
-            {unclaimedMissions > 0 && (
-              <span className="ml-0.5 px-1.5 py-0.2 bg-[#d92638] text-white font-mono-num text-[10px]">
-                {unclaimedMissions}
-              </span>
-            )}
+            <Wifi className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{lanActive ? 'PAIRED' : 'WIFI'}</span>
           </button>
-          <button
-            onClick={() => onOpenDrawer('daily')}
-            title="Daily Rewards"
-            className="relative h-10 px-3 bg-[#13171d]/90 hover:bg-[#1d2430] border border-white/10 text-[#e2e8f0] text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <Calendar className="w-4 h-4" />
-            <span className="hidden md:inline">Daily</span>
-            {dailyAvailable && <span className="w-1.5 h-1.5 bg-[#e5a00d] rounded-full" />}
-          </button>
+
           <button
             onClick={() => onOpenDrawer('friends')}
-            title="Friends"
-            className="h-10 w-10 bg-[#13171d]/90 hover:bg-[#1d2430] border border-white/10 text-[#e2e8f0] flex items-center justify-center cursor-pointer"
+            className="h-8 w-8 bg-[#0c1016]/78 hover:bg-[#1a2230] border border-white/15 text-[#e2e8f0] flex items-center justify-center cursor-pointer"
           >
-            <Users className="w-4 h-4" />
+            <Users className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => onOpenDrawer('notifications')}
-            title="Notifications"
-            className="relative h-10 w-10 bg-[#13171d]/90 hover:bg-[#1d2430] border border-white/10 text-[#e2e8f0] flex items-center justify-center cursor-pointer"
+            className="relative h-8 w-8 bg-[#0c1016]/78 hover:bg-[#1a2230] border border-white/15 text-[#e2e8f0] flex items-center justify-center cursor-pointer"
           >
-            <Bell className="w-4 h-4" />
-            {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#d92638] rounded-full" />
-            )}
+            <Bell className="w-3.5 h-3.5" />
+            {unreadCount > 0 && <span className="absolute top-1 right-1 w-1.5 h-1.5 bg-[#d92638] rounded-full" />}
           </button>
           <button
             onClick={onToggleMute}
-            title="Toggle Audio"
-            className="h-10 w-10 bg-[#13171d]/90 hover:bg-[#1d2430] border border-white/10 text-[#e2e8f0] flex items-center justify-center cursor-pointer"
+            className="h-8 w-8 bg-[#0c1016]/78 hover:bg-[#1a2230] border border-white/15 text-[#e2e8f0] flex items-center justify-center cursor-pointer"
           >
-            {save.settings.muted ? <VolumeX className="w-4 h-4 text-[#d92638]" /> : <Volume2 className="w-4 h-4" />}
+            {save.settings.muted ? <VolumeX className="w-3.5 h-3.5 text-[#d92638]" /> : <Volume2 className="w-3.5 h-3.5" />}
           </button>
           <button
             onClick={() => onOpenDrawer('settings')}
-            title="Settings"
-            className="h-10 w-10 bg-[#13171d]/90 hover:bg-[#1d2430] border border-white/10 text-[#e2e8f0] flex items-center justify-center cursor-pointer"
+            className="h-8 w-8 bg-[#0c1016]/78 hover:bg-[#1a2230] border border-white/15 text-[#e2e8f0] flex items-center justify-center cursor-pointer"
           >
-            <Settings className="w-4 h-4" />
+            <Settings className="w-3.5 h-3.5" />
           </button>
         </div>
       </header>
 
-      {/* Middle Area — Left Armament Rail (Center stays open for 3D operator!) */}
-      <div className="flex-1 flex items-center justify-between my-4 min-h-0">
-        <nav className="pointer-events-auto flex flex-col gap-2 w-40 sm:w-44">
+      {/* Center Stage: Left compact icon tiles | Open Center 3D Hero | Right Image-Backed Mode Cards */}
+      <div className="flex-1 flex items-center justify-between gap-2 my-2 min-h-0">
+        {/* Left Compact Quick Tiles */}
+        <div className="pointer-events-auto flex flex-col gap-2 w-24 sm:w-28">
+          <button
+            onClick={() => onOpenDrawer('daily')}
+            className="relative flex items-center gap-2 px-2.5 py-2 bg-[#0c1016]/78 hover:bg-[#1b222e] border border-white/15 text-left cursor-pointer"
+          >
+            <Calendar className="w-4 h-4 text-[#e5a00d] shrink-0" />
+            <span className="text-[11px] font-display font-bold tracking-wider text-white">DAILY</span>
+            {dailyAvailable && <span className="absolute top-1 right-1 w-1.5 h-1.5 bg-[#e5a00d] rounded-full" />}
+          </button>
+          <button
+            onClick={() => onOpenDrawer('missions')}
+            className="relative flex items-center gap-2 px-2.5 py-2 bg-[#0c1016]/78 hover:bg-[#1b222e] border border-white/15 text-left cursor-pointer"
+          >
+            <Target className="w-4 h-4 text-[#d92638] shrink-0" />
+            <span className="text-[11px] font-display font-bold tracking-wider text-white">TASKS</span>
+            {unclaimedMissions > 0 && (
+              <span className="ml-auto px-1 bg-[#d92638] text-[9px] font-mono-num text-white">{unclaimedMissions}</span>
+            )}
+          </button>
+          <button
+            onClick={() => onOpenDrawer('inventory')}
+            className="flex items-center gap-2 px-2.5 py-2 bg-[#0c1016]/78 hover:bg-[#1b222e] border border-white/15 text-left cursor-pointer"
+          >
+            <Package className="w-4 h-4 text-[#cbd5e1] shrink-0" />
+            <span className="text-[11px] font-display font-bold tracking-wider text-white">ARMORY</span>
+          </button>
+          <button
+            onClick={() => onQuickPlay('training', false)}
+            className="flex items-center gap-2 px-2.5 py-2 bg-[#0c1016]/78 hover:bg-[#1b222e] border border-white/15 text-left cursor-pointer"
+          >
+            <Target className="w-4 h-4 text-[#38bdf8] shrink-0" />
+            <span className="text-[11px] font-display font-bold tracking-wider text-white">RANGE</span>
+          </button>
+        </div>
+
+        {/* Right Image-Backed Mode Cards (COD Mobile style) */}
+        <div className="pointer-events-auto flex flex-col gap-2 w-40 sm:w-52">
+          <button
+            onClick={() => onQuickPlay('tdm', true)}
+            className="group relative h-12 sm:h-14 overflow-hidden border border-white/25 hover:border-[#e5a00d] cursor-pointer text-left"
+          >
+            <img src={MODE_RANKED_IMG} alt="Ranked" className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0b0d10]/85 via-[#0b0d10]/35 to-transparent" />
+            <div className="relative h-full px-3 flex items-center justify-between">
+              <span className="font-display font-extrabold text-base sm:text-lg tracking-wider text-white drop-shadow">RANKED</span>
+              <span className="text-[9px] font-mono-num font-bold bg-[#e5a00d] text-[#0b0d10] px-1.5 py-0.5">4V4</span>
+            </div>
+          </button>
+
+          <button
+            onClick={() => onNavigate('multiplayer')}
+            className="group relative h-12 sm:h-14 overflow-hidden border border-white/25 hover:border-[#d92638] cursor-pointer text-left"
+          >
+            <img src={MODE_MP_IMG} alt="Multiplayer" className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0b0d10]/85 via-[#0b0d10]/35 to-transparent" />
+            <div className="relative h-full px-3 flex items-center justify-between">
+              <span className="font-display font-extrabold text-base sm:text-lg tracking-wider text-white drop-shadow">MULTIPLAYER</span>
+            </div>
+          </button>
+
+          <button
+            onClick={() => onNavigate('battleroyale')}
+            className="group relative h-12 sm:h-14 overflow-hidden border border-white/25 hover:border-[#e5a00d] cursor-pointer text-left"
+          >
+            <img src={MODE_BR_IMG} alt="Battle Royale" className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0b0d10]/85 via-[#0b0d10]/35 to-transparent" />
+            <div className="relative h-full px-3 flex items-center justify-between">
+              <span className="font-display font-extrabold text-base sm:text-lg tracking-wider text-white drop-shadow">BATTLE ROYALE</span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* Bottom COD Mobile Nav Bar + Dominant PLAY */}
+      <footer className="pointer-events-auto flex items-end justify-between gap-2">
+        <nav className="flex items-stretch gap-1.5">
           {[
-            { id: 'operators' as ScreenId, label: 'Operators', icon: User, sub: op.callsign },
-            { id: 'loadout' as ScreenId, label: 'Loadout', icon: Shield, sub: primary.name },
-            { id: 'gunsmith' as ScreenId, label: 'Gunsmith', icon: Wrench, sub: 'Customize 3D' },
+            { id: 'loadout' as ScreenId, label: 'LOADOUT', icon: Shield },
+            { id: 'operators' as ScreenId, label: 'OPERATORS', icon: User },
+            { id: 'gunsmith' as ScreenId, label: 'GUNSMITH', icon: Wrench },
           ].map((item) => {
             const Icon = item.icon;
             return (
               <button
                 key={item.id}
                 onClick={() => onNavigate(item.id)}
-                className="group flex items-center gap-3 px-3.5 py-2.5 bg-[#13171d]/88 hover:bg-[#1d232e] border border-white/10 hover:border-[#d92638]/70 transition-colors cursor-pointer text-left"
+                className="flex flex-col sm:flex-row items-center gap-1 sm:gap-2 px-3 sm:px-4 py-2 bg-[#0c1016]/85 hover:bg-[#1c2430] border border-white/15 hover:border-[#d92638] cursor-pointer"
               >
-                <Icon className="w-4 h-4 text-[#d92638] shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-white leading-tight whitespace-nowrap">
-                    {item.label}
-                  </div>
-                  <div className="text-[11px] text-[#98a2b3] truncate">{item.sub}</div>
-                </div>
+                <Icon className="w-4 h-4 text-[#e5a00d]" />
+                <span className="font-display font-bold text-xs sm:text-sm tracking-wider text-white">
+                  {item.label}
+                </span>
               </button>
             );
           })}
           <button
-            onClick={() => onOpenDrawer('inventory')}
-            className="flex items-center gap-3 px-3.5 py-2.5 bg-[#13171d]/88 hover:bg-[#1d232e] border border-white/10 hover:border-white/25 transition-colors cursor-pointer text-left"
+            onClick={onOpenWifi}
+            className={`flex flex-col sm:flex-row items-center gap-1 sm:gap-2 px-3 sm:px-4 py-2 border cursor-pointer ${
+              lanActive
+                ? 'bg-emerald-950/90 border-emerald-400/60 text-emerald-200'
+                : 'bg-[#0c1016]/85 hover:bg-[#1c2430] border-white/15 text-white'
+            }`}
           >
-            <Package className="w-4 h-4 text-[#98a2b3] shrink-0" />
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-white leading-tight whitespace-nowrap">Inventory</div>
-              <div className="text-[11px] text-[#98a2b3] truncate">{save.unlockedWeapons.length} weapons</div>
-            </div>
+            <Wifi className={`w-4 h-4 ${lanActive ? 'text-emerald-300' : 'text-[#38bdf8]'}`} />
+            <span className="font-display font-bold text-xs sm:text-sm tracking-wider">SQUAD</span>
           </button>
         </nav>
 
-        {/* Right subtle operator pose switchers */}
-        <div className="pointer-events-auto hidden md:flex flex-col gap-1.5 items-end">
-          <div className="text-[11px] text-[#98a2b3] mb-1">Drag center to rotate</div>
-          {(['idle', 'aim', 'reload', 'inspect'] as const).map((pose) => (
-            <button
-              key={pose}
-              onClick={() => onChangeAnim(pose)}
-              className={`px-3 py-1.5 text-xs font-medium border transition-colors cursor-pointer capitalize whitespace-nowrap ${
-                currentAnim === pose
-                  ? 'bg-[#d92638] border-[#d92638] text-white'
-                  : 'bg-[#13171d]/85 border-white/10 text-[#cbd5e1] hover:bg-[#1f2631]'
-              }`}
-            >
-              {pose}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Bottom Bar — Mode Entry Buttons & Primary PLAY */}
-      <footer className="pointer-events-auto flex flex-col md:flex-row items-stretch md:items-end justify-between gap-4">
-        {/* Selected operator metadata */}
-        <div className="hidden md:flex flex-col bg-[#13171d]/82 border border-white/10 px-4 py-2.5">
-          <div className="font-display font-bold text-2xl text-white tracking-wide leading-tight">
-            {op.callsign}
-          </div>
-          <div className="text-xs text-[#98a2b3]">
-            {op.faction} · {op.rarity} · {op.name}
-          </div>
-        </div>
-
-        {/* Mode selector strip + dominant PLAY button */}
-        <div className="flex flex-wrap md:flex-nowrap items-stretch justify-end gap-2">
-          <button
-            onClick={() => onNavigate('multiplayer')}
-            className="flex-1 md:flex-none px-4 py-3 bg-[#13171d]/92 hover:bg-[#1c232d] border border-white/12 hover:border-white/30 text-left transition-colors cursor-pointer min-w-[130px]"
-          >
-            <div className="flex items-center gap-1.5 text-xs text-[#98a2b3]">
-              <Crosshair className="w-3.5 h-3.5 text-[#d92638]" />
-              <span>Multiplayer</span>
-            </div>
-            <div className="font-display font-bold text-lg text-white leading-tight whitespace-nowrap">
-              {mode.shortName} · {map.name}
-            </div>
-          </button>
-
-          <button
-            onClick={() => onNavigate('battleroyale')}
-            className="flex-1 md:flex-none px-4 py-3 bg-[#13171d]/92 hover:bg-[#1c232d] border border-white/12 hover:border-white/30 text-left transition-colors cursor-pointer min-w-[130px]"
-          >
-            <div className="flex items-center gap-1.5 text-xs text-[#98a2b3]">
-              <Shield className="w-3.5 h-3.5 text-[#e5a00d]" />
-              <span>Battle Royale</span>
-            </div>
-            <div className="font-display font-bold text-lg text-white leading-tight whitespace-nowrap">
-              {save.matchConfig.brTeamSize.toUpperCase()} · {save.matchConfig.brPerspective.toUpperCase()}
-            </div>
-          </button>
-
-          <button
-            onClick={() => onQuickPlay('tdm', true)}
-            className="px-4 py-3 bg-[#13171d]/92 hover:bg-[#1c232d] border border-white/12 hover:border-[#e5a00d]/60 text-left transition-colors cursor-pointer"
-          >
-            <div className="flex items-center gap-1.5 text-xs text-[#e5a00d]">
-              <Trophy className="w-3.5 h-3.5" />
-              <span>Ranked</span>
-            </div>
-            <div className="font-display font-bold text-lg text-white leading-tight whitespace-nowrap">
-              {getRankLabel(save.profile.rankPoints)}
-            </div>
-          </button>
-
-          <button
-            onClick={() => onQuickPlay('training', false)}
-            className="px-4 py-3 bg-[#13171d]/92 hover:bg-[#1c232d] border border-white/12 hover:border-white/30 text-left transition-colors cursor-pointer"
-          >
-            <div className="text-xs text-[#98a2b3]">Practice</div>
-            <div className="font-display font-bold text-lg text-white leading-tight whitespace-nowrap">
-              Training
-            </div>
-          </button>
-
-          <button
-            onClick={() => onQuickPlay()}
-            className="chamfer-btn px-10 py-3 bg-[#d92638] hover:bg-[#ef3346] active:scale-[0.98] text-white font-display font-extrabold text-3xl tracking-wider transition-all cursor-pointer whitespace-nowrap min-w-[144px]"
-          >
-            PLAY
-          </button>
-        </div>
+        <button
+          onClick={() => onQuickPlay()}
+          className="chamfer-btn px-8 sm:px-12 py-2.5 sm:py-3 bg-[#e5a00d] hover:bg-[#f5b422] active:scale-[0.97] text-[#0b0d10] font-display font-black text-2xl sm:text-3xl tracking-widest shadow-lg cursor-pointer whitespace-nowrap"
+        >
+          PLAY
+        </button>
       </footer>
     </div>
   );

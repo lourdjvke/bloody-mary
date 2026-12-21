@@ -148,9 +148,24 @@ export function loadSaveData(): SaveData {
 
 export function persistSaveData(data: SaveData): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    const raw = JSON.stringify(data);
+    window.localStorage.setItem(STORAGE_KEY, raw);
+    void import('./mach').then(({ nativeStorageSet }) => nativeStorageSet(STORAGE_KEY, raw));
   } catch {
     // ignore quota errors
+  }
+}
+
+export async function hydrateFromNativeStorage(): Promise<SaveData | null> {
+  try {
+    const { nativeStorageGet, isMachApk } = await import('./mach');
+    if (!isMachApk()) return null;
+    const raw = await nativeStorageGet(STORAGE_KEY);
+    if (!raw) return null;
+    window.localStorage.setItem(STORAGE_KEY, raw);
+    return loadSaveData();
+  } catch {
+    return null;
   }
 }
 

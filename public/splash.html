@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Bloody Mary</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0b0d10;
+        font-family: 'Barlow Condensed', system-ui, -apple-system, sans-serif;
+      }
+      .splash {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: flex-end;
+        padding: 6vh 6vw;
+        overflow: hidden;
+        background: #0b0d10;
+      }
+      .bg {
+        position: absolute;
+        inset: 0;
+        background: url('/branding/splash.jpg') center/cover no-repeat;
+        animation: slowZoom 3.2s ease-out forwards;
+      }
+      .shade {
+        position: absolute;
+        inset: 0;
+        background:
+          linear-gradient(90deg, rgba(11,13,16,0.92) 0%, rgba(11,13,16,0.45) 45%, rgba(11,13,16,0.18) 100%),
+          linear-gradient(0deg, rgba(11,13,16,0.94) 0%, rgba(11,13,16,0.1) 50%, rgba(11,13,16,0.45) 100%);
+      }
+      .content {
+        position: relative;
+        z-index: 2;
+        max-width: 520px;
+      }
+      .slash {
+        width: 72px;
+        height: 4px;
+        background: linear-gradient(90deg, #d92638, #e5a00d);
+        margin-bottom: 10px;
+      }
+      h1 {
+        font-size: clamp(44px, 9vw, 88px);
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        line-height: 0.9;
+        color: #ffffff;
+        text-transform: uppercase;
+        text-shadow: 0 6px 28px rgba(0, 0, 0, 0.85);
+      }
+      h1 span { color: #d92638; }
+      .bar-wrap {
+        margin-top: 18px;
+        width: min(360px, 60vw);
+        height: 4px;
+        background: rgba(255,255,255,0.16);
+        overflow: hidden;
+      }
+      .bar {
+        width: 0%;
+        height: 100%;
+        background: linear-gradient(90deg, #d92638, #e5a00d);
+        animation: loadFill 1.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+      @keyframes slowZoom {
+        from { transform: scale(1.0); }
+        to { transform: scale(1.06); }
+      }
+      @keyframes loadFill {
+        0% { width: 8%; }
+        55% { width: 72%; }
+        100% { width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="splash" onclick="window.Mach && window.Mach.system && window.Mach.system.dismissSplash && window.Mach.system.dismissSplash()">
+      <div class="bg"></div>
+      <div class="shade"></div>
+      <div class="content">
+        <div class="slash"></div>
+        <h1>BLOODY <span>MARY</span></h1>
+        <div class="bar-wrap"><div class="bar"></div></div>
+      </div>
+    </div>
+  </body>
+</html>

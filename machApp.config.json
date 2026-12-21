@@ -1,0 +1,67 @@
+{
+  "appName": "Bloody Mary",
+  "packageName": "cloud.getmach.bloodymary",
+  "versionName": "2.0.0",
+  "versionCode": 200,
+  "theme": {
+    "primaryColor": "#d92638",
+    "accentColor": "#e5a00d",
+    "backgroundColor": "#0b0d10",
+    "statusBarColor": "#0b0d10",
+    "navigationBarColor": "#0b0d10"
+  },
+  "icon": {
+    "source": "public/branding/icon.jpg",
+    "backgroundColor": "#0b0d10",
+    "foregroundColor": "#d92638",
+    "label": "BM"
+  },
+  "splash": {
+    "enabled": true,
+    "htmlPath": "public/splash.html",
+    "url": "public/branding/splash.jpg",
+    "backgroundColor": "#0b0d10",
+    "scaleType": "centerCrop",
+    "durationMs": 2200,
+    "autoDismiss": true,
+    "tapToDismiss": true
+  },
+  "bridges": {
+    "enabled": [
+      "storage",
+      "wifi",
+      "sync",
+      "display",
+      "device",
+      "microphone",
+      "sensors",
+      "system",
+      "env"
+    ],
+    "permissionsPromptOnDemand": true
+  },
+  "behavior": {
+    "fullscreen": true,
+    "drawUnderStatusBar": true,
+    "orientation": "landscape",
+    "defaultOrientation": "sensorLandscape",
+    "stayAwake": true,
+    "virtualOrigin": true,
+    "virtualOriginHost": "appassets.androidplatform.net",
+    "hardwareBack": true,
+    "haptics": true,
+    "allowZoom": false,
+    "externalLinksInBrowser": true,
+    "permissions": [
+      "INTERNET",
+      "ACCESS_NETWORK_STATE",
+      "ACCESS_WIFI_STATE",
+      "CHANGE_WIFI_STATE",
+      "CHANGE_WIFI_MULTICAST_STATE",
+      "ACCESS_FINE_LOCATION",
+      "NEARBY_WIFI_DEVICES",
+      "RECORD_AUDIO",
+      "VIBRATE"
+    ]
+  }
+}

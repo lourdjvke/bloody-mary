@@ -12,6 +12,7 @@ interface ShowcaseViewportProps {
   gunsmith: GunsmithConfig;
   operatorCustomization?: OperatorCustomization;
   animState?: OperatorAnimState;
+  transparent?: boolean;
   className?: string;
 }
 
@@ -26,6 +27,7 @@ export const ShowcaseViewport: React.FC<ShowcaseViewportProps> = ({
   gunsmith,
   operatorCustomization,
   animState = 'idle',
+  transparent = false,
   className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -69,19 +71,22 @@ export const ShowcaseViewport: React.FC<ShowcaseViewportProps> = ({
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
-      alpha: false,
+      alpha: transparent,
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
+    renderer.toneMappingExposure = 1.22;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    if (transparent) renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0d1015);
-    scene.fog = new THREE.FogExp2(0x0d1015, 0.055);
+    if (!transparent) {
+      scene.background = new THREE.Color(0x0d1015);
+      scene.fog = new THREE.FogExp2(0x0d1015, 0.055);
+    }
     const envTex = applyStudioEnvironment(renderer, scene);
 
     const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 80);
@@ -111,13 +116,14 @@ export const ShowcaseViewport: React.FC<ShowcaseViewportProps> = ({
     fill.position.set(-3, 2, 4);
     scene.add(fill);
 
-    // Military concrete showcase pedestal & bunker backdrop ring
+    // Military concrete showcase pedestal & bunker backdrop ring (hidden when overlaying skyline backdrop)
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(14, 48),
       new THREE.MeshStandardMaterial({ color: 0x171b22, roughness: 0.78, metalness: 0.2 })
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
+    floor.visible = !transparent;
     scene.add(floor);
 
     const pedestalGroup = new THREE.Group();
@@ -136,11 +142,13 @@ export const ShowcaseViewport: React.FC<ShowcaseViewportProps> = ({
     pedRing.rotation.x = Math.PI / 2;
     pedRing.position.y = 0.145;
     pedestalGroup.add(pedRing);
+    pedestalGroup.visible = !transparent;
     scene.add(pedestalGroup);
 
     // Subtle atmospheric background architectural ribs
     const ribMat = new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.75, metalness: 0.35 });
     for (let i = 0; i < 8; i++) {
+      if (transparent) break;
       const a = (i / 8) * Math.PI * 2;
       if (Math.cos(a) > 0.75) continue;
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, 6, 0.42), ribMat);
@@ -169,7 +177,7 @@ export const ShowcaseViewport: React.FC<ShowcaseViewportProps> = ({
 
       const spec = computeWeaponSpec(s.weaponId, s.gunsmith);
       if (s.mode === 'operator') {
-        pedestalGroup.visible = true;
+        pedestalGroup.visible = !transparent;
         const op = getOperatorById(s.operatorId);
         operatorRig = buildOperatorModel(op, spec, undefined, s.operatorCustomization);
         operatorRig.root.position.set(0, 0.14, 0);
@@ -307,7 +315,7 @@ export const ShowcaseViewport: React.FC<ShowcaseViewportProps> = ({
       renderer.dispose();
       if (dom.parentElement === container) container.removeChild(dom);
     };
-  }, []);
+  }, [transparent]);
 
   return <div ref={containerRef} className={`w-full h-full ${className}`} />;
 };

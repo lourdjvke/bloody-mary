@@ -40,6 +40,7 @@ import {
 import {
   buildArmoredVehicle,
   buildBattleTank,
+  buildBikeCockpit,
   buildCargoPlane,
   buildDirtBike,
   buildFirstPersonRig,
@@ -51,6 +52,7 @@ import {
   OperatorRig,
   updateOperatorAnimation,
 } from './models';
+import { machLan, triggerHaptic } from '../mach';
 
 export interface CombatLaunchOptions {
   operatorId: string;
@@ -140,13 +142,30 @@ interface VehicleEntity {
   cannonCooldown: number;
   barrelRecoil: number;
   pos: THREE.Vector3;
+  spawnPos: THREE.Vector3;
   rotY: number;
+  spawnRotY: number;
   speed: number;
   maxSpeed: number;
   turnRate: number;
   radius: number;
   health: number;
+  maxHealth: number;
+  destroyed: boolean;
+  respawnTimer: number;
+  smokeAccum: number;
+  steerVisual: number;
+  hitMeshes: THREE.Object3D[];
+  origColors: Map<THREE.MeshStandardMaterial, number>;
   occupiedByPlayer: boolean;
+}
+
+interface DebrisPiece {
+  mesh: THREE.Object3D;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+  life: number;
+  bounced: boolean;
 }
 
 interface BloodPool {
@@ -188,6 +207,15 @@ export class CombatEngine {
 
   private playerRig: OperatorRig;
   private fpRig: ReturnType<typeof buildFirstPersonRig> | null = null;
+  private bikeCockpit: ReturnType<typeof buildBikeCockpit> | null = null;
+  private remoteRig: OperatorRig | null = null;
+  private remoteTargetPos = new THREE.Vector3();
+  private remoteYaw = 0;
+  private remoteHealth = 100;
+  private remotePttActive = false;
+  private unsubLanState: (() => void) | null = null;
+  private unsubLanPacket: (() => void) | null = null;
+  private debris: DebrisPiece[] = [];
   private raycaster = new THREE.Raycaster();
 
   // Player state
@@ -488,12 +516,29 @@ export class CombatEngine {
     this.spawnPlayer(true);
     this.rebuildFirstPersonRig();
 
-    // Multiple visible vehicles (Dirt Bike, Armored MRAP, Battle Tank) with overhead beacons
+    // Multiple visible destructible vehicles (Dirt Bike, Armored MRAP, Battle Tank) with overhead beacons
+    const collectVehMeshes = (root: THREE.Object3D) => {
+      const hitMeshes: THREE.Object3D[] = [];
+      const origColors = new Map<THREE.MeshStandardMaterial, number>();
+      root.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          o.userData.surface = 'metal';
+          hitMeshes.push(o);
+          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+          if (m && m.color && !origColors.has(m)) {
+            origColors.set(m, m.color.getHex());
+          }
+        }
+      });
+      return { hitMeshes, origColors };
+    };
+
     for (let i = 0; i < this.map.vehicleSpawns.length; i++) {
       const sp = this.map.vehicleSpawns[i];
       const beacon = buildVehicleBeacon(sp.type === 'tank' ? 0xd92638 : 0xe5a00d);
       if (sp.type === 'bike') {
         const v = buildDirtBike(this.mats);
+        const meta = collectVehMeshes(v.group);
         v.group.position.set(sp.x, 0, sp.z);
         v.group.rotation.y = sp.rotY;
         beacon.position.y = 2.6;
@@ -509,16 +554,26 @@ export class CombatEngine {
           cannonCooldown: 0,
           barrelRecoil: 0,
           pos: new THREE.Vector3(sp.x, 0, sp.z),
+          spawnPos: new THREE.Vector3(sp.x, 0, sp.z),
           rotY: sp.rotY,
+          spawnRotY: sp.rotY,
           speed: 0,
           maxSpeed: 28,
           turnRate: 2.8,
           radius: 1.05,
-          health: 180,
+          health: 160,
+          maxHealth: 160,
+          destroyed: false,
+          respawnTimer: 0,
+          smokeAccum: 0,
+          steerVisual: 0,
+          hitMeshes: meta.hitMeshes,
+          origColors: meta.origColors,
           occupiedByPlayer: false,
         });
       } else if (sp.type === 'tank') {
         const v = buildBattleTank(this.mats);
+        const meta = collectVehMeshes(v.group);
         v.group.position.set(sp.x, 0, sp.z);
         v.group.rotation.y = sp.rotY;
         beacon.position.y = 3.8;
@@ -537,16 +592,26 @@ export class CombatEngine {
           cannonCooldown: 0,
           barrelRecoil: 0,
           pos: new THREE.Vector3(sp.x, 0, sp.z),
+          spawnPos: new THREE.Vector3(sp.x, 0, sp.z),
           rotY: sp.rotY,
+          spawnRotY: sp.rotY,
           speed: 0,
           maxSpeed: 12.5,
           turnRate: 1.35,
           radius: 2.4,
-          health: 650,
+          health: 520,
+          maxHealth: 520,
+          destroyed: false,
+          respawnTimer: 0,
+          smokeAccum: 0,
+          steerVisual: 0,
+          hitMeshes: meta.hitMeshes,
+          origColors: meta.origColors,
           occupiedByPlayer: false,
         });
       } else {
         const v = buildArmoredVehicle(this.mats);
+        const meta = collectVehMeshes(v.group);
         v.group.position.set(sp.x, 0, sp.z);
         v.group.rotation.y = sp.rotY;
         beacon.position.y = 3.8;
@@ -562,15 +627,72 @@ export class CombatEngine {
           cannonCooldown: 0,
           barrelRecoil: 0,
           pos: new THREE.Vector3(sp.x, 0, sp.z),
+          spawnPos: new THREE.Vector3(sp.x, 0, sp.z),
           rotY: sp.rotY,
+          spawnRotY: sp.rotY,
           speed: 0,
           maxSpeed: 20,
           turnRate: 1.9,
           radius: 1.95,
-          health: 340,
+          health: 260,
+          maxHealth: 260,
+          destroyed: false,
+          respawnTimer: 0,
+          smokeAccum: 0,
+          steerVisual: 0,
+          hitMeshes: meta.hitMeshes,
+          origColors: meta.origColors,
           occupiedByPlayer: false,
         });
       }
+    }
+
+    // Build first-person dirt bike cockpit (mounted to camera, hidden when on foot)
+    this.bikeCockpit = buildBikeCockpit(opDef, options.operatorCustomization);
+    this.bikeCockpit.group.visible = false;
+    this.camera.add(this.bikeCockpit.group);
+
+    // Subscribe to Mach Wi-Fi LAN peer sync events (Co-Op or 1v1 Versus)
+    if (machLan.connectedPeer) {
+      const peerTeam: 'alpha' | 'bravo' = machLan.teamMode === 'coop' ? 'alpha' : 'bravo';
+      const remoteOp = OPERATORS[peerTeam === 'alpha' ? 2 : 3];
+      this.remoteRig = buildOperatorModel(remoteOp, pSpec, peerTeam);
+      this.remoteRig.root.visible = false;
+      this.scene.add(this.remoteRig.root);
+
+      this.unsubLanState = machLan.onRemoteState((st) => {
+        this.remoteTargetPos.set(st.x, st.y, st.z);
+        this.remoteYaw = st.yaw;
+        this.remoteHealth = st.hp;
+        if (this.remoteRig) {
+          this.remoteRig.root.visible = true;
+          this.remoteRig.root.position.lerp(this.remoteTargetPos, 0.45);
+          this.remoteRig.root.rotation.y = st.yaw;
+          updateOperatorAnimation(
+            this.remoteRig,
+            st.hp <= 0 ? 'dead' : st.stance === 'crouch' ? 'crouch' : st.stance === 'prone' ? 'prone' : st.inVehicle ? 'drive' : 'run',
+            this.elapsed,
+            0.5,
+            0.05
+          );
+        }
+      });
+
+      this.unsubLanPacket = machLan.onPacket((pkt) => {
+        if (pkt.type === 'shot' && pkt.payload) {
+          const sx = Number(pkt.payload.x || 0);
+          const sy = Number(pkt.payload.y || 1.4);
+          const sz = Number(pkt.payload.z || 0);
+          const tx = Number(pkt.payload.tx || 0);
+          const ty = Number(pkt.payload.ty || 1.4);
+          const tz = Number(pkt.payload.tz || 0);
+          this.spawnTracer(new THREE.Vector3(sx, sy, sz), new THREE.Vector3(tx, ty, tz), machLan.teamMode === 'coop' ? 0x38bdf8 : 0xff4d6d);
+          tacticalAudio.playGunshot('AR', false, 0.45);
+        } else if (pkt.type === 'hit_player' && machLan.teamMode === 'versus') {
+          const dmg = Number(pkt.payload.dmg || 16);
+          this.damagePlayer(dmg, this.remoteTargetPos, machLan.connectedPeer?.name || 'LAN RIVAL', false);
+        }
+      });
     }
 
     // Objectives
@@ -635,11 +757,16 @@ export class CombatEngine {
   private spawnBots(): void {
     const mode = this.options.matchConfig.mode;
     const modeDef = getGameModeById(mode);
-    const totalBots = mode === 'training' ? 5 : modeDef.botCount;
+    const isTeam = modeDef.teamBased && mode !== 'training';
+    const isOneVsFour = isTeam && this.options.matchConfig.squadSize === '1v4';
+    // Default 4v4 squad combat: 3 allied bots + player vs 4 enemy bots (or 1v4 hunt)
+    const allyCount = isTeam ? (isOneVsFour ? 0 : 3) : 0;
+    const enemyCount = mode === 'training' ? 5 : isTeam ? 4 : modeDef.botCount;
+    const totalBots = allyCount + enemyCount;
     const diffMult = this.options.matchConfig.botDifficulty === 'elite' ? 1.3 : this.options.matchConfig.botDifficulty === 'recruit' ? 0.65 : 1.0;
 
     for (let i = 0; i < totalBots; i++) {
-      const isAlpha = modeDef.teamBased && mode !== 'training' && i < Math.floor((totalBots - 1) / 2);
+      const isAlpha = isTeam && i < allyCount;
       const team: 'alpha' | 'bravo' = isAlpha ? 'alpha' : 'bravo';
       const opDef = OPERATORS[(i + 1) % OPERATORS.length];
       const wId = i % 4 === 0 ? 'viper9x' : i % 4 === 1 ? 'bm47_ravager' : i % 4 === 2 ? 'krig12_ember' : 'breacher8';
@@ -1155,9 +1282,10 @@ export class CombatEngine {
     if (this.inVehicle) {
       const exitOffset = this.inVehicle.type === 'bike' ? 1.8 : 3.1;
       this.inVehicle.occupiedByPlayer = false;
-      this.inVehicle.beacon.visible = true;
+      this.inVehicle.beacon.visible = !this.inVehicle.destroyed;
       this.playerPos.set(this.inVehicle.pos.x + exitOffset, 0, this.inVehicle.pos.z);
       this.inVehicle = null;
+      if (this.bikeCockpit) this.bikeCockpit.group.visible = false;
       tacticalAudio.stopVehicleEngine();
       if (this.fpRig) this.fpRig.root.visible = this.perspective === 'fpp';
       this.setStatusBanner('EXITED VEHICLE', 0.9);
@@ -1166,19 +1294,22 @@ export class CombatEngine {
 
     // 1. Vehicles (Bike, MRAP, Battle Tank)
     for (const v of this.vehicles) {
+      if (v.destroyed) continue;
       if (v.pos.distanceTo(this.playerPos) < 5.0) {
         v.occupiedByPlayer = true;
         v.beacon.visible = false;
         this.inVehicle = v;
-        if (this.fpRig) this.fpRig.root.visible = false;
+        if (this.fpRig) this.fpRig.root.visible = v.type !== 'tank' && this.perspective === 'fpp';
+        if (this.bikeCockpit) this.bikeCockpit.group.visible = v.type === 'bike' && this.perspective === 'fpp';
         tacticalAudio.startVehicleEngine(v.type);
         this.setStatusBanner(
           v.type === 'tank'
-            ? 'BATTLE TANK — CLICK TO FIRE 120MM · E TO EXIT'
-            : `${v.name} — E TO EXIT`,
+            ? '120MM READY · E EXIT'
+            : `${v.name} · AIM TO FIRE · E EXIT`,
           2.0
         );
         tacticalAudio.playDoor();
+        triggerHaptic('medium');
         return;
       }
     }
@@ -1219,12 +1350,12 @@ export class CombatEngine {
   }
 
   private getActiveInteractPrompt(): string | null {
-    if (this.inVehicle) return `EXIT ${this.inVehicle.name} (E)`;
+    if (this.inVehicle) return `EXIT ${this.inVehicle.name}`;
     for (const v of this.vehicles) {
-      if (v.pos.distanceTo(this.playerPos) < 5.0) return `HIJACK ${v.name} (E)`;
+      if (!v.destroyed && v.pos.distanceTo(this.playerPos) < 5.0) return `DRIVE ${v.name}`;
     }
     for (const d of this.map.doors) {
-      if (d.center.distanceTo(this.playerPos) < 3.8) return d.isOpen ? 'CLOSE DOOR (E)' : 'OPEN DOOR (E)';
+      if (d.center.distanceTo(this.playerPos) < 3.8) return d.isOpen ? 'CLOSE DOOR' : 'OPEN DOOR';
     }
     if (this.options.matchConfig.mode === 'snd') {
       for (const obj of this.objectives) {
@@ -1305,11 +1436,30 @@ export class CombatEngine {
     this.meleeAnimTimer = Math.max(0, this.meleeAnimTimer - dt);
     this.switchAnim = Math.max(0, this.switchAnim - dt * 4.5);
 
-    // Animate unoccupied vehicle beacons
+    // Animate vehicles, damage smoke/fire plumes & wreck respawns
     for (const v of this.vehicles) {
+      if (v.destroyed) {
+        v.respawnTimer -= dt;
+        v.smokeAccum += dt;
+        if (v.smokeAccum > 0.25) {
+          v.smokeAccum = 0;
+          this.spawnImpactBurst(v.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, 1.0, (Math.random() - 0.5) * 1.4)), 0x2a2d32, 1, 0.55);
+        }
+        if (v.respawnTimer <= 0) this.respawnVehicle(v);
+        continue;
+      }
       if (!v.occupiedByPlayer) {
         v.beacon.rotation.y += dt * 1.8;
         v.beacon.position.y = (v.type === 'bike' ? 2.6 : 3.8) + Math.sin(this.elapsed * 3.0 + v.pos.x) * 0.18;
+      }
+      const hpRatio = v.health / v.maxHealth;
+      if (hpRatio < 0.48) {
+        v.smokeAccum += dt;
+        if (v.smokeAccum > (hpRatio < 0.24 ? 0.1 : 0.22)) {
+          v.smokeAccum = 0;
+          const col = hpRatio < 0.24 && Math.random() < 0.45 ? 0xff7b1a : 0x3b3f45;
+          this.spawnImpactBurst(v.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.0, 1.35, (Math.random() - 0.5) * 1.0)), col, 1, hpRatio < 0.24 ? 0.42 : 0.3);
+        }
       }
     }
 
@@ -1384,13 +1534,33 @@ export class CombatEngine {
     // Update AI bots
     this.stepBots(dt);
 
-    // Update grenades, smoke, particles, tracers, blood pools, brass casings
+    // Update grenades, smoke, particles, debris, tracers, blood pools, brass casings
     this.stepGrenades(dt);
     this.stepSmokes(dt);
     this.stepParticles(dt);
+    this.stepDebris(dt);
     this.stepTracers(dt);
     this.stepBloodPools(dt);
     this.stepCasings(dt);
+
+    // Sync local player state over Mach Wi-Fi LAN if paired
+    if (machLan.connectedPeer) {
+      machLan.sendPlayerState({
+        name: this.options.playerName,
+        x: this.playerPos.x,
+        y: this.playerPos.y,
+        z: this.playerPos.z,
+        yaw: this.playerYaw,
+        pitch: this.playerPitch,
+        stance: this.stance,
+        hp: Math.round(this.health),
+        weaponId: this.slots[this.activeSlot].spec.def.id,
+        firing: this.mouseFiring || this.touchFiring,
+        inVehicle: Boolean(this.inVehicle),
+        vehicleType: this.inVehicle?.type || null,
+        teamMode: machLan.teamMode,
+      });
+    }
 
     // Update grenade trajectory preview
     if (this.isCookingGrenade && this.phase === 'active') {
@@ -1567,6 +1737,7 @@ export class CombatEngine {
     v.pos.z = THREE.MathUtils.clamp(v.pos.z, -hs, hs);
     v.group.position.copy(v.pos);
     v.group.rotation.y = v.rotY;
+    v.steerVisual = THREE.MathUtils.lerp(v.steerVisual, steerIn, 1 - Math.exp(-10 * dt));
     // Lean dirt bike slightly on turns
     if (v.type === 'bike') {
       v.group.rotation.z = THREE.MathUtils.lerp(v.group.rotation.z, steerIn * (Math.abs(v.speed) / v.maxSpeed) * 0.28, 1 - Math.exp(-10 * dt));
@@ -1585,8 +1756,9 @@ export class CombatEngine {
       if ((this.mouseFiring || this.touchFiring) && v.cannonCooldown <= 0) {
         this.fireTankCannon(v);
       }
-    } else {
-      this.playerYaw = v.rotY;
+    } else if (!this.isAds && !this.mouseFiring && !this.touchFiring && Math.abs(v.speed) > 1.0) {
+      // Gently align look yaw forward when riding fast unless aiming/shooting
+      this.playerYaw = THREE.MathUtils.lerp(this.playerYaw, v.rotY, 1 - Math.exp(-3.5 * dt));
     }
 
     tacticalAudio.updateVehicleEngine(Math.abs(v.speed) / v.maxSpeed);
@@ -1635,13 +1807,13 @@ export class CombatEngine {
             ? (x - r.minX) / Math.max(0.01, r.maxX - r.minX)
             : (z - r.minZ) / Math.max(0.01, r.maxZ - r.minZ);
         const rh = r.dir === 1 ? THREE.MathUtils.lerp(r.low, r.high, t) : THREE.MathUtils.lerp(r.high, r.low, t);
-        if (rh <= curY + 0.9 && rh > h) h = rh;
+        if (rh <= curY + 1.35 && rh > h) h = rh;
       }
     }
     for (const col of this.map.colliders) {
       if (col.isDoor) continue;
       if (x >= col.minX - 0.3 && x <= col.maxX + 0.3 && z >= col.minZ - 0.3 && z <= col.maxZ + 0.3) {
-        if (col.maxY <= curY + 0.65 && col.maxY > h) {
+        if (col.maxY <= curY + 0.85 && col.maxY > h) {
           h = col.maxY;
         }
       }
@@ -1693,8 +1865,9 @@ export class CombatEngine {
       }
     }
 
-    // ADS smoothing
-    const targetAds = this.isAds && !this.isSprinting && !this.isReloading && spec.def.slot !== 'melee' && !this.inVehicle ? 1 : 0;
+    // ADS smoothing (allowed while riding bikes/MRAP!)
+    const inTank = this.inVehicle?.type === 'tank';
+    const targetAds = this.isAds && !this.isSprinting && !this.isReloading && spec.def.slot !== 'melee' && !inTank ? 1 : 0;
     this.adsAmount = THREE.MathUtils.lerp(this.adsAmount, targetAds, 1 - Math.exp(-(1 / Math.max(0.08, spec.adsTime)) * dt * 2.1));
 
     // Recoil recovery
@@ -1707,14 +1880,14 @@ export class CombatEngine {
     }
 
     // Minigun rotary barrel spin
-    const wantsSpin = (this.mouseFiring || this.touchFiring) && spec.def.bodyStyle === 'minigun' && !this.isReloading && !this.inVehicle;
+    const wantsSpin = (this.mouseFiring || this.touchFiring) && spec.def.bodyStyle === 'minigun' && !this.isReloading && !inTank;
     this.minigunSpinSpeed = THREE.MathUtils.lerp(this.minigunSpinSpeed, wantsSpin ? 28 : 0, 1 - Math.exp(-6 * dt));
     if (this.fpRig?.weapon.spinnerMesh && spec.def.bodyStyle === 'minigun') {
       this.fpRig.weapon.spinnerMesh.rotation.z += this.minigunSpinSpeed * dt;
     }
 
     // Burst fire queue (e.g. MK-18 Reaper 3-round burst)
-    if (this.burstRemaining > 0 && !this.isReloading && !this.inVehicle) {
+    if (this.burstRemaining > 0 && !this.isReloading && !inTank) {
       this.burstDelayTimer -= dt;
       if (this.burstDelayTimer <= 0) {
         if (cur.ammo > 0) {
@@ -1727,9 +1900,9 @@ export class CombatEngine {
       }
     }
 
-    // Firing
+    // Firing (allowed on foot AND drive-by from dirt bike / MRAP!)
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
-    const wantsFire = (this.mouseFiring || this.touchFiring) && !this.isCookingGrenade && !this.inVehicle;
+    const wantsFire = (this.mouseFiring || this.touchFiring) && !this.isCookingGrenade && !inTank;
     if (wantsFire && this.fireCooldown <= 0 && this.burstRemaining === 0 && !this.isReloading) {
       if (spec.def.slot === 'melee') {
         if (!this.semiLocked) {
@@ -1780,6 +1953,7 @@ export class CombatEngine {
     this.recoilPitchAccum += rv * 0.8;
 
     tacticalAudio.playGunshot(spec.def.category, spec.suppressed, 1, spec.def.id);
+    triggerHaptic(spec.def.category === 'SNIPER' || spec.def.category === 'SHOTGUN' ? 'medium' : 'light');
 
     // Rotate revolver cylinder on shot
     if (this.fpRig?.weapon.spinnerMesh && spec.def.bodyStyle === 'revolver') {
@@ -1805,6 +1979,7 @@ export class CombatEngine {
 
     const shootTargets: THREE.Object3D[] = [...this.map.shootableMeshes];
     const botByMesh = new Map<THREE.Object3D, BotEntity>();
+    const vehByMesh = new Map<THREE.Object3D, VehicleEntity>();
     for (const bot of this.bots) {
       if (!bot.alive || (this.isTeamMode() && bot.team === 'alpha')) continue;
       for (const m of bot.rig.hitMeshes) {
@@ -1812,9 +1987,17 @@ export class CombatEngine {
         botByMesh.set(m, bot);
       }
     }
+    for (const v of this.vehicles) {
+      if (v.destroyed || v === this.inVehicle) continue;
+      for (const m of v.hitMeshes) {
+        shootTargets.push(m);
+        vehByMesh.set(m, v);
+      }
+    }
 
     let bestHitKind: HudSnapshot['hitMarker'] = 'none';
     const perPelletDmg = (spec.stats.damage * (pellets > 1 ? 0.24 : 0.85));
+    let lastTracerEnd = _v3.clone().copy(origin).addScaledVector(baseDir, 60);
 
     for (let p = 0; p < pellets; p++) {
       _rayDir.copy(baseDir);
@@ -1834,6 +2017,7 @@ export class CombatEngine {
         const hit = hits[0];
         tracerEnd = hit.point.clone();
         const bot = botByMesh.get(hit.object);
+        const veh = vehByMesh.get(hit.object);
         if (bot) {
           const isHead = hit.object.userData.hitbox === 'head';
           const distFalloff = spec.def.category === 'SHOTGUN' ? Math.max(0.28, 1 - hit.distance / 28) : Math.max(0.65, 1 - hit.distance / 140);
@@ -1849,17 +2033,35 @@ export class CombatEngine {
           if (hit.distance < 9 && (killed || spec.def.category === 'SHOTGUN')) {
             this.triggerBloodScreen(killed ? 0.52 : 0.34);
           }
+        } else if (veh) {
+          const exploded = this.damageVehicle(veh, perPelletDmg * 1.15);
+          this.spawnImpactBurst(hit.point, 0xffc83d, 5, 0.14);
+          if (exploded) bestHitKind = 'kill';
+          else if (bestHitKind === 'none') bestHitKind = 'normal';
         } else {
           this.spawnImpactBurst(hit.point, hit.object.userData.surface === 'metal' ? 0xfbbf24 : 0xc4b5a0, 4);
         }
       }
+      lastTracerEnd = tracerEnd;
       this.spawnTracer(tracerStart, tracerEnd, spec.suppressed ? 0x94a3b8 : 0xffd27a);
+    }
+
+    if (machLan.connectedPeer) {
+      machLan.sendEvent('shot', {
+        x: origin.x,
+        y: origin.y - 0.1,
+        z: origin.z,
+        tx: lastTracerEnd.x,
+        ty: lastTracerEnd.y,
+        tz: lastTracerEnd.z,
+      });
     }
 
     if (bestHitKind !== 'none') {
       this.hitMarker = bestHitKind;
       this.hitMarkerTimer = bestHitKind === 'kill' ? 0.34 : 0.18;
       tacticalAudio.playHitMarker(bestHitKind === 'headshot', bestHitKind === 'kill');
+      triggerHaptic(bestHitKind === 'kill' ? 'kill' : 'hit');
     }
 
     // Auto reload on empty
@@ -2451,6 +2653,138 @@ export class CombatEngine {
           this.damageBot(bot, dmg, ownerId === 'player' ? 'Heavy Blast' : 'M67-R Frag', false, ownerId, ownerTeam, true);
         }
       }
+      for (const v of this.vehicles) {
+        if (v.destroyed) continue;
+        const dv = v.pos.distanceTo(pos);
+        if (dv < radius + v.radius) {
+          this.damageVehicle(v, maxDmg * (1 - dv / (radius + v.radius + 0.5)) * 1.35);
+        }
+      }
+    }
+    triggerHaptic('heavy');
+  }
+
+  private damageVehicle(v: VehicleEntity, dmg: number): boolean {
+    if (v.destroyed) return false;
+    v.health = Math.max(0, v.health - dmg);
+    if (v.health <= 0) {
+      this.explodeVehicle(v);
+      return true;
+    }
+    return false;
+  }
+
+  private explodeVehicle(v: VehicleEntity): void {
+    v.destroyed = true;
+    v.respawnTimer = 18;
+    v.beacon.visible = false;
+    v.speed = 0;
+
+    // Eject player if riding inside
+    if (v.occupiedByPlayer) {
+      v.occupiedByPlayer = false;
+      this.inVehicle = null;
+      if (this.bikeCockpit) this.bikeCockpit.group.visible = false;
+      if (this.fpRig) this.fpRig.root.visible = this.perspective === 'fpp';
+      tacticalAudio.stopVehicleEngine();
+      this.playerPos.set(v.pos.x + 2.8, 0.5, v.pos.z);
+      this.damagePlayer(55, v.pos, `${v.name} BLAST`, true);
+    }
+
+    // Char hull dark blackened wreck colors
+    v.origColors.forEach((_hex, mat) => {
+      mat.color.setHex(0x16171a);
+    });
+    // Hide intact wheels so flying spinning tires appear detached!
+    v.wheels.forEach((w) => {
+      w.visible = false;
+    });
+
+    // Spawn flying spinning rubber tires + twisted metal debris chunks!
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.92 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x2d3036, roughness: 0.58, metalness: 0.72 });
+    const hotMat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.45, metalness: 0.5, emissive: 0x7c2d12, emissiveIntensity: 0.7 });
+    const tireCount = v.type === 'bike' ? 2 : v.type === 'mrap' ? 4 : 3;
+    for (let i = 0; i < tireCount; i++) {
+      const tire = new THREE.Mesh(
+        new THREE.TorusGeometry(v.type === 'bike' ? 0.34 : 0.42, 0.14, 8, 14),
+        tireMat
+      );
+      tire.position.set(v.pos.x + (Math.random() - 0.5) * 1.4, 0.9, v.pos.z + (Math.random() - 0.5) * 1.4);
+      this.scene.add(tire);
+      const a = (i / tireCount) * Math.PI * 2 + Math.random() * 0.5;
+      this.debris.push({
+        mesh: tire,
+        vel: new THREE.Vector3(Math.cos(a) * (7 + Math.random() * 6), 8 + Math.random() * 6, Math.sin(a) * (7 + Math.random() * 6)),
+        rotVel: new THREE.Vector3(10 + Math.random() * 8, 6 + Math.random() * 8, 12),
+        life: 8.0,
+        bounced: false,
+      });
+    }
+    for (let i = 0; i < 12; i++) {
+      const chunk = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32 + Math.random() * 0.5, 0.12 + Math.random() * 0.25, 0.4 + Math.random() * 0.6),
+        i % 4 === 0 ? hotMat : metalMat
+      );
+      chunk.position.set(v.pos.x + (Math.random() - 0.5) * 1.6, 1.1 + Math.random() * 0.6, v.pos.z + (Math.random() - 0.5) * 1.6);
+      this.scene.add(chunk);
+      const a = Math.random() * Math.PI * 2;
+      this.debris.push({
+        mesh: chunk,
+        vel: new THREE.Vector3(Math.cos(a) * (5 + Math.random() * 11), 6 + Math.random() * 9, Math.sin(a) * (5 + Math.random() * 11)),
+        rotVel: new THREE.Vector3(Math.random() * 12, Math.random() * 12, Math.random() * 12),
+        life: 9.0,
+        bounced: false,
+      });
+    }
+
+    this.spawnScorchDecal(v.pos.x, v.pos.z, v.radius * 3.1);
+    this.spawnSmokeCloud(v.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), 4.6, 6.5);
+    this.spawnExplosion(v.pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 11.5, 165, 'player', 'alpha');
+    this.setStatusBanner(`${v.name} DESTROYED`, 1.9);
+  }
+
+  private respawnVehicle(v: VehicleEntity): void {
+    v.destroyed = false;
+    v.health = v.maxHealth;
+    v.pos.copy(v.spawnPos);
+    v.rotY = v.spawnRotY;
+    v.group.position.copy(v.spawnPos);
+    v.group.rotation.set(0, v.spawnRotY, 0);
+    v.origColors.forEach((hex, mat) => {
+      mat.color.setHex(hex);
+    });
+    v.wheels.forEach((w) => {
+      w.visible = true;
+    });
+    v.beacon.visible = true;
+  }
+
+  private stepDebris(dt: number): void {
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i];
+      d.life -= dt;
+      d.vel.y -= 18.5 * dt;
+      d.mesh.position.addScaledVector(d.vel, dt);
+      if (d.mesh.position.y < 0.28) {
+        d.mesh.position.y = 0.28;
+        if (!d.bounced) {
+          d.bounced = true;
+          d.vel.y = Math.abs(d.vel.y) * 0.42;
+        } else {
+          d.vel.y = Math.abs(d.vel.y) * 0.22;
+        }
+        d.vel.x *= 0.72;
+        d.vel.z *= 0.72;
+        d.rotVel.multiplyScalar(0.75);
+      }
+      d.mesh.rotation.x += d.rotVel.x * dt;
+      d.mesh.rotation.y += d.rotVel.y * dt;
+      d.mesh.rotation.z += d.rotVel.z * dt;
+      if (d.life <= 0) {
+        this.scene.remove(d.mesh);
+        this.debris.splice(i, 1);
+      }
     }
   }
 
@@ -2744,6 +3078,35 @@ export class CombatEngine {
     const sy = (Math.random() - 0.5) * this.shakeIntensity;
 
     if (this.inVehicle) {
+      // First-person Dirt Bike Cockpit with turning handlebars & gloved arms OR weapon when aiming/firing!
+      if (this.inVehicle.type === 'bike' && this.perspective === 'fpp' && this.bikeCockpit) {
+        const speedNorm = Math.min(1, Math.abs(this.inVehicle.speed) / this.inVehicle.maxSpeed);
+        const isShootingOnBike = this.isAds || this.mouseFiring || this.touchFiring;
+        this.camera.position.set(
+          this.inVehicle.pos.x + sx,
+          1.62 + Math.sin(this.elapsed * 14) * speedNorm * 0.015 + sy,
+          this.inVehicle.pos.z
+        );
+        _euler.set(this.playerPitch, this.playerYaw, -this.inVehicle.steerVisual * speedNorm * 0.14, 'YXZ');
+        this.camera.quaternion.setFromEuler(_euler);
+        this.bikeCockpit.group.visible = !isShootingOnBike;
+        this.bikeCockpit.barPivot.rotation.y = -this.inVehicle.steerVisual * 0.34;
+        this.bikeCockpit.speedBar.scale.x = Math.max(0.08, speedNorm);
+        if (this.fpRig) {
+          this.fpRig.root.visible = isShootingOnBike;
+          if (isShootingOnBike) {
+            this.fpRig.root.position.set(
+              THREE.MathUtils.lerp(0.22, 0, this.adsAmount),
+              THREE.MathUtils.lerp(-0.2, -0.09, this.adsAmount),
+              THREE.MathUtils.lerp(-0.42, -0.32, this.adsAmount) + this.recoilKickZ
+            );
+            this.fpRig.weaponPivot.rotation.set(this.recoilKickZ * 1.4, 0, 0);
+          }
+        }
+        return;
+      }
+
+      if (this.bikeCockpit) this.bikeCockpit.group.visible = false;
       const back = this.inVehicle.type === 'bike' ? 5.2 : this.inVehicle.type === 'tank' ? 10.2 : 7.8;
       const camH = this.inVehicle.type === 'bike' ? 2.4 : this.inVehicle.type === 'tank' ? 4.8 : 3.7;
       const aimYaw = this.inVehicle.type === 'tank' ? this.playerYaw : this.inVehicle.rotY;
@@ -2753,6 +3116,7 @@ export class CombatEngine {
       this.camera.lookAt(this.inVehicle.pos.x, this.inVehicle.type === 'bike' ? 1.1 : 1.7, this.inVehicle.pos.z);
       return;
     }
+    if (this.bikeCockpit) this.bikeCockpit.group.visible = false;
 
     if (this.phase === 'plane' && this.cargoPlane) {
       const pPos = this.cargoPlane.group.position;
@@ -2945,6 +3309,10 @@ export class CombatEngine {
       magSize: cur.spec.magSize,
       reserve: cur.reserve,
       activeSlot: this.activeSlot,
+      weaponId: cur.spec.def.id,
+      primaryId: this.slots.primary.spec.def.id,
+      secondaryId: this.slots.secondary.spec.def.id,
+      meleeId: this.slots.melee.spec.def.id,
       weaponName: cur.spec.def.name,
       primaryName: this.slots.primary.spec.def.name,
       secondaryName: this.slots.secondary.spec.def.name,
@@ -2990,6 +3358,7 @@ export class CombatEngine {
       vehicleName: this.inVehicle ? this.inVehicle.name : '',
       vehicleSpeed: this.inVehicle ? Math.round(Math.abs(this.inVehicle.speed) * 3.6) : 0,
       vehicleHealth: this.inVehicle ? this.inVehicle.health : 0,
+      vehicleMaxHealth: this.inVehicle ? this.inVehicle.maxHealth : 100,
       vehicleAmmoCooldown: this.inVehicle ? this.inVehicle.cannonCooldown : 0,
       interactPrompt: this.getActiveInteractPrompt(),
       hitMarker: this.hitMarker,
@@ -3023,7 +3392,18 @@ export class CombatEngine {
       victory: null,
       pointerLocked: this.pointerLocked,
       statusBanner: this.statusBanner,
+      lanConnected: Boolean(machLan.connectedPeer),
+      lanPeerName: machLan.connectedPeer?.name || '',
+      lanLatencyMs: machLan.remoteLatencyMs,
+      lanMode: machLan.connectedPeer ? machLan.teamMode : null,
+      pttActive: this.remotePttActive,
     });
+  }
+
+  public async setPushToTalk(active: boolean): Promise<void> {
+    this.remotePttActive = active;
+    if (active) await machLan.startPushToTalk();
+    else machLan.stopPushToTalk();
   }
 
   public getGrenadeKills(): number {
@@ -3053,6 +3433,9 @@ export class CombatEngine {
     dom.removeEventListener('pointercancel', this.handleCanvasPointerUp);
     dom.removeEventListener('contextmenu', this.handleContextMenu);
     dom.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.unsubLanState?.();
+    this.unsubLanPacket?.();
+    machLan.stopPushToTalk();
     tacticalAudio.stopAllLoops();
     this.map.dispose();
     this.mats.dispose();

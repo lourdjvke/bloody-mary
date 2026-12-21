@@ -8,11 +8,13 @@ import { MatchResultsScreen } from './components/MatchResultsScreen';
 import { ModeSelectScreen } from './components/ModeSelectScreen';
 import { OperatorSelectScreen, PreviewPose } from './components/OperatorSelectScreen';
 import { UtilityDrawers } from './components/UtilityDrawers';
+import { WifiSquadModal } from './components/WifiSquadModal';
 import { tacticalAudio } from './game/audio';
 import { DAILY_REWARDS, DEFAULT_GUNSMITH } from './game/data';
 import { CombatEngine } from './game/engine/CombatEngine';
 import { ShowcaseViewport } from './game/engine/ShowcaseViewport';
-import { loadSaveData, persistSaveData, xpForLevel } from './game/storage';
+import { enterImmersiveLandscape } from './game/mach';
+import { hydrateFromNativeStorage, loadSaveData, persistSaveData, xpForLevel } from './game/storage';
 import {
   DrawerId,
   GameSettings,
@@ -33,6 +35,7 @@ export default function App() {
   const [save, setSave] = useState<SaveData>(() => loadSaveData());
   const [screen, setScreen] = useState<ScreenId>('loading');
   const [drawer, setDrawer] = useState<DrawerId>(null);
+  const [wifiOpen, setWifiOpen] = useState(false);
   const [gunsmithWeaponId, setGunsmithWeaponId] = useState<string>(save.loadout.primaryId);
   const [lobbyAnim, setLobbyAnim] = useState<PreviewPose>('idle');
   const [matchResult, setMatchResult] = useState<MatchResultPayload | null>(null);
@@ -43,6 +46,14 @@ export default function App() {
   const engineRef = useRef<CombatEngine | null>(null);
   const saveRef = useRef(save);
   saveRef.current = save;
+
+  // Enter fullscreen immersive landscape & hydrate persistent native storage on Mach APK boot
+  useEffect(() => {
+    enterImmersiveLandscape();
+    void hydrateFromNativeStorage().then((hydrated) => {
+      if (hydrated) setSave(hydrated);
+    });
+  }, []);
 
   // Persist save changes
   useEffect(() => {
@@ -292,13 +303,26 @@ export default function App() {
     tacticalAudio.playVictory();
   };
 
-  const showShowcase = screen === 'lobby' || screen === 'operators' || screen === 'loadout' || screen === 'gunsmith';
-  const showcaseMode = screen === 'gunsmith' || screen === 'loadout' ? 'weapon' : 'operator';
+  const showShowcase = screen === 'lobby' || screen === 'operators' || screen === 'gunsmith';
+  const showcaseMode = screen === 'gunsmith' ? 'weapon' : 'operator';
   const showcaseWeaponId = screen === 'gunsmith' ? gunsmithWeaponId : save.loadout.primaryId;
+  const isLobbyBackdrop = screen === 'lobby';
 
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#0b0d10]">
-      {/* Persistent 3D Showcase Canvas for Lobby, Operators, Loadout, Gunsmith */}
+      {/* COD-style rooftop skyline backdrop behind transparent 3D hero operator in Lobby */}
+      {isLobbyBackdrop && (
+        <div className="absolute inset-0 z-0">
+          <img
+            src="/src/assets/images/lobby_skyline_1797829589797.jpg"
+            alt=""
+            className="w-full h-full object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0b0d10]/65 via-transparent to-[#0b0d10]/45" />
+        </div>
+      )}
+
+      {/* Persistent 3D Showcase Canvas for Lobby, Operators, Gunsmith */}
       {showShowcase && (
         <div className="absolute inset-0 z-0">
           <ShowcaseViewport
@@ -308,6 +332,7 @@ export default function App() {
             weaponId={showcaseWeaponId}
             gunsmith={save.gunsmith[showcaseWeaponId] || DEFAULT_GUNSMITH}
             animState={lobbyAnim}
+            transparent={isLobbyBackdrop}
           />
         </div>
       )}
@@ -329,6 +354,10 @@ export default function App() {
           onOpenDrawer={(d) => {
             tacticalAudio.playUiClick();
             setDrawer(d);
+          }}
+          onOpenWifi={() => {
+            tacticalAudio.playUiClick();
+            setWifiOpen(true);
           }}
           onQuickPlay={(mode, ranked) =>
             launchMatch(mode ? { mode, isRanked: Boolean(ranked) } : undefined)
@@ -375,6 +404,7 @@ export default function App() {
       {screen === 'loadout' && (
         <LoadoutScreen
           loadout={save.loadout}
+          gunsmithMap={save.gunsmith}
           unlockedWeapons={save.unlockedWeapons}
           credits={save.profile.credits}
           onUpdateLoadout={updateLoadout}
@@ -439,6 +469,15 @@ export default function App() {
           }))
         }
         onOpenHudEditor={() => setDrawer('hud_editor')}
+      />
+
+      {/* Mach Wi-Fi LAN Squad Sync Modal */}
+      <WifiSquadModal
+        open={wifiOpen}
+        playerName={save.profile.name}
+        mode={save.matchConfig.mode}
+        map={save.matchConfig.map}
+        onClose={() => setWifiOpen(false)}
       />
     </main>
   );
