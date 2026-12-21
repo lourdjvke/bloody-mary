@@ -1,8 +1,8 @@
 {
   "appName": "Bloody Mary",
   "packageName": "cloud.getmach.bloodymary",
-  "versionName": "2.0.0",
-  "versionCode": 200,
+  "versionName": "2.0.1",
+  "versionCode": 201,
   "theme": {
     "primaryColor": "#d92638",
     "accentColor": "#e5a00d",
@@ -11,15 +11,16 @@
     "navigationBarColor": "#0b0d10"
   },
   "icon": {
-    "source": "public/branding/icon.jpg",
+    "source": "branding/icon.jpg",
     "backgroundColor": "#0b0d10",
     "foregroundColor": "#d92638",
     "label": "BM"
   },
   "splash": {
     "enabled": true,
-    "htmlPath": "public/splash.html",
-    "url": "public/branding/splash.jpg",
+    "mode": "code",
+    "htmlPath": "splash.html",
+    "url": "branding/splash.jpg",
     "backgroundColor": "#0b0d10",
     "scaleType": "centerCrop",
     "durationMs": 2200,
