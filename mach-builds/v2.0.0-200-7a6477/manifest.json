@@ -1,0 +1,20 @@
+{
+  "jobId": "mach_1797830545380_7a6477",
+  "slug": "bloody-mary",
+  "appName": "Bloody Mary",
+  "packageName": "cloud.getmach.bloodymary",
+  "versionName": "2.0.0",
+  "versionCode": 200,
+  "branch": "main",
+  "repo": "lourdjvke/bloody-mary",
+  "repoFolder": "mach-builds/v2.0.0-200-7a6477",
+  "apkUrl": "https://apps.getmach.cloud/api/jobs/mach_1797830545380_7a6477/download?type=apk",
+  "zipUrl": "https://apps.getmach.cloud/api/jobs/mach_1797830545380_7a6477/download?type=zip",
+  "installUrl": "https://apps.getmach.cloud/i/mach_1797830545380_7a6477",
+  "qrCodeUrl": "https://apps.getmach.cloud/api/jobs/mach_1797830545380_7a6477/qr",
+  "apkSize": 2573920,
+  "zipSize": 10285108,
+  "createdAt": "2026-12-21T05:22:25.380Z",
+  "updatedAt": "2026-12-21T05:23:11.950Z",
+  "archivedAt": "2026-12-21T05:23:12.471Z"
+}
